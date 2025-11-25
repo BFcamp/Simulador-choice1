@@ -1,0 +1,1351 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador Tutor IA - Modo Choice</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide-react@latest/dist/umd/lucide.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';</script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f4f7f6; }
+        .loader { border: 3px solid #f3f3ff; border-top: 3px solid #3498db; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; margin: 0 auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Tabs */
+        .tab-button { transition: all 0.2s; border-bottom: 3px solid transparent; color: #6b7280; }
+        .tab-button.active { border-color: #2563eb; color: #1d4ed8; font-weight: 700; }
+        .tab-panel { display: none; animation: fadeIn 0.3s ease-in-out; }
+        .tab-panel.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        
+        /* Cards */
+        .mode-card {
+            display: flex; flex-direction: column; align-items: center; padding: 24px;
+            border: 2px solid #e5e7eb; border-radius: 12px; cursor: pointer; transition: all 0.2s;
+            background: #fff; text-align: center;
+        }
+        .mode-card:hover { border-color: #2563eb; transform: translateY(-3px); box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+        
+        /* Progress & Modals */
+        #progress-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 50; align-items: center; justify-content: center; }
+        .progress-box { background: white; padding: 24px; border-radius: 12px; width: 90%; max-width: 400px; text-align: center; }
+        .progress-bar { width: 100%; height: 10px; background: #e5e7eb; border-radius: 5px; overflow: hidden; margin-top: 15px; }
+        .progress-fill { height: 100%; background: #2563eb; width: 0%; transition: width 0.3s; }
+        
+        /* Choice Specific */
+        .mcq-option {
+            display: flex; align-items: center; padding: 12px; margin-bottom: 8px;
+            border: 2px solid #e5e7eb; border-radius: 8px; cursor: pointer; transition: all 0.2s;
+        }
+        .mcq-option:hover { background-color: #f9fafb; }
+        .mcq-option.selected { border-color: #2563eb; background-color: #eff6ff; }
+        .mcq-option.correct { border-color: #10b981; background-color: #d1fae5; }
+        .mcq-option.incorrect { border-color: #ef4444; background-color: #fee2e2; }
+        
+        .qa-card { background: white; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 12px; position: relative; }
+        .accordion-btn {
+            width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center;
+            padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; font-weight: 600; margin-bottom: 4px;
+        }
+        .accordion-content { display: none; padding: 12px; border-left: 2px solid #e5e7eb; margin-bottom: 8px; background: #fff; }
+        .open { display: block; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 h-screen flex flex-col overflow-hidden">
+
+    <div id="progress-modal">
+        <div class="progress-box">
+            <h3 id="progress-title" class="text-lg font-bold mb-2">Procesando...</h3>
+            <div class="progress-bar"><div id="progress-bar-fill" class="progress-fill"></div></div>
+            <p id="progress-step" class="text-sm text-gray-500 mt-2 italic">Iniciando...</p>
+        </div>
+    </div>
+
+    <header class="bg-white shadow-sm z-10 flex-none">
+        <div class="max-w-6xl mx-auto px-4 py-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-900 flex items-center gap-2">
+                        <svg data-lucide="check-square" class="w-8 h-8 text-blue-600"></svg> Simulador Tutor IA
+                    </h1>
+                    <p class="text-sm text-gray-500">Entrenamiento enfocado en Choice & Repaso Espaciado</p>
+                </div>
+                
+                <div class="flex items-center gap-2 bg-gray-50 p-2 rounded-lg border border-gray-200">
+                    <select id="subject-selector" class="bg-transparent border-none text-sm font-semibold focus:ring-0 cursor-pointer">
+                        <option value="">-- Seleccionar Materia --</option>
+                        <option value="all">-- Ver Todas --</option>
+                    </select>
+                    <button id="add-subject-btn" class="p-1 hover:bg-gray-200 rounded text-gray-600" title="Nueva Materia">
+                        <svg data-lucide="plus" class="w-4 h-4"></svg>
+                    </button>
+                    <div id="sync-status" class="w-2 h-2 rounded-full bg-red-400 ml-2" title="Desconectado"></div>
+                </div>
+            </div>
+            
+            <nav class="flex space-x-6 mt-6 border-b border-gray-200 overflow-x-auto">
+                <button id="tab-material-btn" class="tab-button active py-2 px-1">1. Material</button>
+                <button id="tab-choice-btn" class="tab-button py-2 px-1">2. Practicar Choice</button>
+                <button id="tab-review-btn" class="tab-button py-2 px-1">3. Repasar (Errores)</button>
+                <button id="tab-topics-btn" class="tab-button py-2 px-1">Administrar</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="flex-1 overflow-y-auto p-4 md:p-6">
+        <div class="max-w-5xl mx-auto bg-white shadow-lg rounded-xl p-6 min-h-[500px]">
+
+            <div id="tab-material" class="tab-panel active space-y-4">
+                <div class="bg-blue-50 border-l-4 border-blue-500 p-4 mb-4">
+                    <p class="text-sm text-blue-700">Carga tu material aquí. La IA lo usará para generar preguntas y justificar respuestas.</p>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="font-semibold text-gray-700">Temario / Syllabus</label>
+                            <button class="upload-btn text-xs bg-gray-200 px-2 py-1 rounded hover:bg-gray-300" data-target="syllabus">Subir PDF</button>
+                        </div>
+                        <textarea id="syllabus" class="w-full p-2 border rounded-lg text-sm h-32" placeholder="Pega el programa de la materia..."></textarea>
+                    </div>
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="font-semibold text-gray-700">Exámenes Anteriores (Clave)</label>
+                            <button class="upload-btn text-xs bg-gray-200 px-2 py-1 rounded hover:bg-gray-300" data-target="experiences">Subir PDF</button>
+                        </div>
+                        <textarea id="experiences" class="w-full p-2 border rounded-lg text-sm h-32" placeholder="Pega preguntas de años anteriores..."></textarea>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <label class="font-semibold text-gray-700">Teoría y Apuntes</label>
+                        <button class="upload-btn text-xs bg-gray-200 px-2 py-1 rounded hover:bg-gray-300" data-target="theory">Subir PDF</button>
+                    </div>
+                    <textarea id="theory" class="w-full p-2 border rounded-lg text-sm h-40" placeholder="Pega aquí tu resumen o teoría..."></textarea>
+                </div>
+                <button id="save-material" class="w-full py-2 bg-gray-800 text-white font-bold rounded hover:bg-gray-900 transition">Guardar Material</button>
+            </div>
+
+            <div id="tab-choice" class="tab-panel space-y-6">
+                <div id="choice-menu" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div id="btn-analyze-choice" class="mode-card group">
+                        <div class="p-3 bg-purple-100 rounded-full mb-3 group-hover:bg-purple-200 transition">
+                            <svg data-lucide="scan-line" class="w-8 h-8 text-purple-600"></svg>
+                        </div>
+                        <h3 class="text-lg font-bold">Analizar Exámenes</h3>
+                        <p class="text-sm text-gray-500 mt-1">Pega un examen choice y la IA extraerá las preguntas.</p>
+                    </div>
+                    <div id="btn-generate-choice" class="mode-card group">
+                        <div class="p-3 bg-green-100 rounded-full mb-3 group-hover:bg-green-200 transition">
+                            <svg data-lucide="sparkles" class="w-8 h-8 text-green-600"></svg>
+                        </div>
+                        <h3 class="text-lg font-bold">Generar Preguntas</h3>
+                        <p class="text-sm text-gray-500 mt-1">Crear preguntas nuevas basadas en tu teoría.</p>
+                    </div>
+                    <div id="btn-practice-choice" class="mode-card group md:col-span-2 border-blue-200 bg-blue-50 hover:bg-blue-100">
+                        <div class="p-3 bg-white rounded-full mb-3 shadow-sm">
+                            <svg data-lucide="play-circle" class="w-8 h-8 text-blue-600"></svg>
+                        </div>
+                        <h3 class="text-lg font-bold text-blue-800">Ir a Práctica</h3>
+                        <p class="text-sm text-blue-600 mt-1">Responder preguntas guardadas por tema.</p>
+                    </div>
+                </div>
+
+                <div id="choice-tools" class="hidden space-y-4">
+                    <button class="back-to-menu text-sm text-gray-500 flex items-center hover:text-gray-800 mb-2">
+                        <svg data-lucide="arrow-left" class="w-4 h-4 mr-1"></svg> Volver
+                    </button>
+                    
+                    <div id="tool-analyze" class="hidden">
+                        <h3 class="font-bold text-lg mb-2">Analizar PDF/Texto Choice</h3>
+                        <textarea id="raw-choice-text" rows="6" class="w-full p-2 border rounded text-sm mb-2" placeholder="Pega el texto del examen aquí..."></textarea>
+                        <button id="run-analyze" class="w-full py-2 bg-purple-600 text-white font-bold rounded hover:bg-purple-700">Procesar con IA</button>
+                    </div>
+
+                    <div id="tool-generate" class="hidden">
+                        <h3 class="font-bold text-lg mb-2">Generar Preguntas Nuevas</h3>
+                        <div class="flex gap-2 items-center mb-4">
+                            <label>Cantidad:</label>
+                            <select id="gen-qty" class="p-1 border rounded"><option>5</option><option>10</option><option>15</option></select>
+                        </div>
+                        <button id="run-generate" class="w-full py-2 bg-green-600 text-white font-bold rounded hover:bg-green-700">Generar</button>
+                    </div>
+                </div>
+
+                <div id="choice-practice" class="hidden h-full">
+                    <button class="back-to-menu text-sm text-gray-500 flex items-center hover:text-gray-800 mb-4">
+                        <svg data-lucide="arrow-left" class="w-4 h-4 mr-1"></svg> Volver al menú
+                    </button>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 h-full">
+                        <div class="md:col-span-1 border-r pr-4 overflow-y-auto max-h-[60vh]">
+                            <h4 class="font-bold text-gray-700 mb-3">Temas Disponibles</h4>
+                            <div id="topics-list" class="space-y-2 text-sm text-gray-500">Cargando...</div>
+                        </div>
+                        <div class="md:col-span-2 flex flex-col items-center justify-center bg-gray-50 rounded-lg p-6 min-h-[400px]" id="practice-area">
+                            <p class="text-gray-400">Selecciona un tema de la izquierda.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-review" class="tab-panel space-y-4">
+                <div class="flex justify-between items-center bg-yellow-50 p-4 rounded-lg border border-yellow-200">
+                    <div>
+                        <h2 class="font-bold text-yellow-800">Repaso Espaciado (Errores)</h2>
+                        <p class="text-xs text-yellow-700">Preguntas que fallaste en el Choice se convierten en flashcards.</p>
+                    </div>
+                    <div class="text-center">
+                        <span id="review-count" class="text-2xl font-bold text-yellow-600">0</span>
+                        <span class="block text-xs">pendientes</span>
+                    </div>
+                </div>
+                <div id="review-list" class="space-y-2"></div>
+            </div>
+
+            <div id="tab-topics" class="tab-panel space-y-4">
+                <h2 class="text-xl font-bold">Gestión de Preguntas</h2>
+                <div class="flex gap-2">
+                    <button id="btn-merge" class="px-3 py-1 bg-blue-100 text-blue-700 rounded text-sm disabled:opacity-50" disabled>Fusionar Temas</button>
+                    <button id="btn-rename" class="px-3 py-1 bg-gray-100 text-gray-700 rounded text-sm disabled:opacity-50" disabled>Renombrar</button>
+                    <button id="btn-delete" class="px-3 py-1 bg-red-100 text-red-700 rounded text-sm disabled:opacity-50" disabled>Eliminar Seleccionadas</button>
+                </div>
+                <div id="manager-list" class="mt-4 space-y-2"></div>
+            </div>
+        </div>
+    </main>
+
+    <div id="edit-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50 p-4">
+        <div class="bg-white p-6 rounded-lg w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <h3 class="text-lg font-bold mb-4">Editar Pregunta</h3>
+            <input type="hidden" id="edit-id">
+            <label class="block text-xs font-bold text-gray-500 uppercase">Pregunta</label>
+            <textarea id="edit-question" class="w-full p-2 border rounded mb-3" rows="3"></textarea>
+            
+            <label class="block text-xs font-bold text-gray-500 uppercase">Opciones (Marca la correcta)</label>
+            <div id="edit-options" class="space-y-2 mb-3"></div>
+            
+            <label class="block text-xs font-bold text-gray-500 uppercase">Justificación</label>
+            <textarea id="edit-justification" class="w-full p-2 border rounded mb-4" rows="3"></textarea>
+            
+            <div class="flex justify-end gap-2">
+                <button onclick="document.getElementById('edit-modal').style.display='none'" class="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded">Cancelar</button>
+                <button id="save-edit-btn" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Guardar</button>
+            </div>
+        </div>
+    </div>
+    
+    <input type="file" id="hidden-pdf-input" accept=".pdf" class="hidden">
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, query, where, getDocs, updateDoc, deleteDoc, serverTimestamp, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Configuración Firebase (Misma que tenías)
+        const firebaseConfig = {
+             apiKey: "AIzaSyAVbIeEAHBfKU5eDqsELTyXkAcM-m5qUUM",
+             authDomain: "simulador-examen-oral.firebaseapp.com",
+             projectId: "simulador-examen-oral",
+             storageBucket: "simulador-examen-oral.firebasestorage.app",
+             messagingSenderId: "64722873532",
+             appId: "1:64722873532:web:2f708ee4a62366598c34b9"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        
+        let userId = localStorage.getItem('my_sync_userId') || crypto.randomUUID();
+        if (!localStorage.getItem('my_sync_userId')) localStorage.setItem('my_sync_userId', userId);
+
+        // Variables Globales
+        let currentSubject = null;
+        let cachedQuestions = [];
+        let currentQuiz = { questions: [], index: 0, score: 0 };
+        const API_KEY = ""; // Si la tienes, ponla aquí o deja vacío si el entorno la inyecta
+
+        // --- INTERFAZ & NAVEGACIÓN ---
+        function switchTab(id) {
+            document.querySelectorAll('.tab-button').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+            document.getElementById(id + '-btn').classList.add('active');
+            document.getElementById(id).classList.add('active');
+            
+            if (id === 'tab-choice') resetChoiceView();
+            if (id === 'tab-review') loadReview();
+            if (id === 'tab-topics') loadManager();
+        }
+
+        function resetChoiceView() {
+            document.getElementById('choice-menu').style.display = 'grid';
+            document.getElementById('choice-tools').style.display = 'none';
+            document.getElementById('choice-practice').style.display = 'none';
+        }
+
+        // Listeners
+        document.getElementById('tab-material-btn').onclick = () => switchTab('tab-material');
+        document.getElementById('tab-choice-btn').onclick = () => switchTab('tab-choice');
+        document.getElementById('tab-review-btn').onclick = () => switchTab('tab-review');
+        document.getElementById('tab-topics-btn').onclick = () => switchTab('tab-topics');
+
+        document.getElementById('btn-analyze-choice').onclick = () => { 
+            document.getElementById('choice-menu').style.display = 'none'; 
+            document.getElementById('choice-tools').style.display = 'block'; 
+            document.getElementById('tool-analyze').classList.remove('hidden');
+            document.getElementById('tool-generate').classList.add('hidden');
+        };
+        document.getElementById('btn-generate-choice').onclick = () => { 
+            document.getElementById('choice-menu').style.display = 'none'; 
+            document.getElementById('choice-tools').style.display = 'block'; 
+            document.getElementById('tool-analyze').classList.add('hidden');
+            document.getElementById('tool-generate').classList.remove('hidden');
+        };
+        document.getElementById('btn-practice-choice').onclick = async () => { 
+            document.getElementById('choice-menu').style.display = 'none'; 
+            document.getElementById('choice-practice').style.display = 'block';
+            await loadTopicsList();
+        };
+        
+        document.querySelectorAll('.back-to-menu').forEach(b => b.onclick = resetChoiceView);
+
+        // --- MATERIAS & CARGA ---
+        async function init() {
+            await signInAnonymously(auth);
+            const statusDot = document.getElementById('sync-status');
+            statusDot.classList.replace('bg-red-400', 'bg-green-400');
+            statusDot.title = "Conectado: " + userId;
+            
+            await loadSubjects();
+            lucide.createIcons();
+        }
+        
+        async function loadSubjects() {
+            const sel = document.getElementById('subject-selector');
+            sel.innerHTML = '<option value="">-- Seleccionar --</option><option value="new">+ Nueva Materia</option>';
+            try {
+                const snap = await getDocs(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects'));
+                snap.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = d.id; opt.textContent = d.id;
+                    sel.appendChild(opt);
+                });
+            } catch (e) { console.error(e); }
+            
+            sel.onchange = async () => {
+                if (sel.value === 'new') {
+                    const name = prompt("Nombre de la nueva materia:");
+                    if (name) {
+                        await setDoc(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', name), { created: serverTimestamp() });
+                        await loadSubjects(); sel.value = name; currentSubject = name;
+                    } else sel.value = "";
+                } else {
+                    currentSubject = sel.value;
+                    if (currentSubject) await loadMaterial();
+                }
+            };
+        }
+
+        async function loadMaterial() {
+            if (!currentSubject) return;
+            const fields = ['syllabus', 'experiences', 'theory'];
+            for (const f of fields) {
+                try {
+                    const d = await getDoc(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'materials', f));
+                    document.getElementById(f).value = d.exists() ? d.data().content : '';
+                } catch (e) {}
+            }
+        }
+        
+        document.getElementById('save-material').onclick = async () => {
+            if (!currentSubject) return alert("Selecciona materia");
+            const btn = document.getElementById('save-material');
+            btn.textContent = "Guardando..."; btn.disabled = true;
+            const batch = writeBatch(db);
+            ['syllabus', 'experiences', 'theory'].forEach(f => {
+                const val = document.getElementById(f).value;
+                const ref = doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'materials', f);
+                batch.set(ref, { content: val });
+            });
+            await batch.commit();
+            btn.textContent = "¡Guardado!"; setTimeout(() => { btn.textContent = "Guardar Material"; btn.disabled = false; }, 2000);
+        };
+
+        // --- LÓGICA CHOICE ---
+        
+        // 1. Analizar
+        document.getElementById('run-analyze').onclick = async () => {
+            if (!currentSubject) return alert("Selecciona materia");
+            const text = document.getElementById('raw-choice-text').value;
+            if (!text.trim()) return;
+            
+            showProgress("Analizando Examen", "Consultando IA...", 20);
+            try {
+                const syllabus = document.getElementById('syllabus').value;
+                const prompt = `Analiza este texto de examen multiple choice. Contexto del programa: ${syllabus.substring(0, 5000)}.
+                Extrae preguntas, opciones, respuesta correcta (indice 0-based) y tema.
+                Responde JSON Array: [{ "question": "...", "options": ["A", "B"], "correctIndex": 0, "topic": "...", "justification": "..." }]
+                Texto: ${text}`;
+                
+                const json = await callGemini(prompt, true);
+                await saveQuestions(json);
+                hideProgress();
+                alert(`Se importaron ${json.length} preguntas.`);
+                document.getElementById('raw-choice-text').value = '';
+                resetChoiceView();
+            } catch (e) {
+                hideProgress(); alert("Error: " + e.message);
+            }
+        };
+
+        // 2. Generar
+        document.getElementById('run-generate').onclick = async () => {
+             if (!currentSubject) return alert("Selecciona materia");
+             const qty = document.getElementById('gen-qty').value;
+             showProgress("Generando", "Creando preguntas...", 30);
+             try {
+                const context = document.getElementById('experiences').value + "\n" + document.getElementById('theory').value;
+                const prompt = `Genera ${qty} preguntas multiple choice difíciles basadas en: ${context.substring(0, 20000)}.
+                Incluye justificación detallada. Responde JSON Array: [{ "question": "...", "options": ["..."], "correctIndex": 0, "topic": "...", "justification": "..." }]`;
+                
+                const json = await callGemini(prompt, true);
+                await saveQuestions(json);
+                hideProgress();
+                alert("Preguntas generadas.");
+                resetChoiceView();
+             } catch (e) { hideProgress(); alert("Error: " + e.message); }
+        };
+
+        async function saveQuestions(questions) {
+            const batch = writeBatch(db);
+            questions.forEach(q => {
+                const ref = doc(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq'));
+                batch.set(ref, { ...q, createdAt: serverTimestamp(), status: 'new' });
+            });
+            await batch.commit();
+        }
+
+        // 3. Practicar
+        async function loadTopicsList() {
+            const list = document.getElementById('topics-list');
+            list.innerHTML = '<div class="loader"></div>';
+            
+            const snap = await getDocs(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq'));
+            cachedQuestions = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            
+            const topics = {};
+            cachedQuestions.forEach(q => {
+                const t = q.topic || "General";
+                if (!topics[t]) topics[t] = { count: 0, done: 0 };
+                topics[t].count++;
+                if (q.status === 'mastered') topics[t].done++;
+            });
+            
+            list.innerHTML = '';
+            Object.keys(topics).sort().forEach(t => {
+                const div = document.createElement('div');
+                div.className = 'p-3 border rounded hover:bg-gray-50 cursor-pointer flex justify-between items-center';
+                div.innerHTML = `<span>${t}</span> <span class="text-xs bg-gray-200 px-2 py-1 rounded">${topics[t].done}/${topics[t].count}</span>`;
+                div.onclick = () => startQuiz(t);
+                list.appendChild(div);
+            });
+        }
+
+        function startQuiz(topic) {
+            currentQuiz.questions = cachedQuestions.filter(q => (q.topic || "General") === topic && q.status !== 'mastered');
+            if (currentQuiz.questions.length === 0) currentQuiz.questions = cachedQuestions.filter(q => (q.topic || "General") === topic); // Repasar todo si ya terminó
+            
+            // Shuffle
+            currentQuiz.questions.sort(() => Math.random() - 0.5);
+            currentQuiz.index = 0;
+            currentQuiz.score = 0;
+            renderQuestion();
+        }
+
+        function renderQuestion() {
+            const area = document.getElementById('practice-area');
+            if (currentQuiz.index >= currentQuiz.questions.length) {
+                area.innerHTML = `<div class="text-center"><h3 class="text-2xl font-bold mb-2">¡Fin del tema!</h3><p>Aciertos: ${currentQuiz.score}/${currentQuiz.questions.length}</p><button class="mt-4 px-4 py-2 bg-blue-600 text-white rounded" onclick="resetChoiceView()">Volver</button></div>`;
+                return;
+            }
+            
+            const q = currentQuiz.questions[currentQuiz.index];
+            area.innerHTML = `
+                <div class="w-full max-w-2xl bg-white p-6 rounded-lg shadow border">
+                    <div class="flex justify-between text-xs text-gray-400 mb-4"><span>${q.topic}</span><span>${currentQuiz.index + 1}/${currentQuiz.questions.length}</span></div>
+                    <h3 class="text-lg font-bold mb-6">${q.question}</h3>
+                    <div class="space-y-2">
+                        ${q.options.map((opt, i) => `
+                            <div class="mcq-option" onclick="checkAnswer(this, ${i})">
+                                <span class="font-bold mr-3 text-gray-400">${String.fromCharCode(65+i)}.</span> ${opt}
+                            </div>
+                        `).join('')}
+                    </div>
+                    <div id="feedback-area" class="mt-4 hidden p-4 bg-gray-50 rounded text-sm">
+                        <p class="font-bold mb-1" id="feedback-title"></p>
+                        <p>${q.justification || 'Sin justificación.'}</p>
+                        <button id="next-btn" class="mt-3 px-4 py-2 bg-blue-600 text-white rounded text-xs font-bold float-right">Siguiente</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        window.checkAnswer = async (el, idx) => {
+            const q = currentQuiz.questions[currentQuiz.index];
+            const isCorrect = idx === q.correctIndex;
+            
+            // UI Update
+            document.querySelectorAll('.mcq-option').forEach(o => o.style.pointerEvents = 'none');
+            el.classList.add(isCorrect ? 'correct' : 'incorrect');
+            if (!isCorrect) {
+                document.querySelectorAll('.mcq-option')[q.correctIndex].classList.add('correct');
+                // Crear Flashcard de error automáticamente
+                await createErrorFlashcard(q);
+            } else {
+                currentQuiz.score++;
+                if (q.status !== 'mastered') {
+                    updateDoc(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq', q.id), { status: 'mastered' });
+                }
+            }
+            
+            const fb = document.getElementById('feedback-area');
+            fb.classList.remove('hidden');
+            fb.classList.add(isCorrect ? 'bg-green-50' : 'bg-red-50');
+            document.getElementById('feedback-title').textContent = isCorrect ? "¡Correcto!" : "Incorrecto";
+            document.getElementById('feedback-title').className = isCorrect ? "font-bold text-green-700" : "font-bold text-red-700";
+            
+            document.getElementById('next-btn').onclick = () => { currentQuiz.index++; renderQuestion(); };
+        };
+
+        async function createErrorFlashcard(q) {
+            // Guarda una flashcard en la colección 'saved_questions' (usada por Repaso)
+            const ref = collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_questions');
+            await setDoc(doc(ref), {
+                question: q.question,
+                answer: `Correcta: ${q.options[q.correctIndex]} \n\n Por qué: ${q.justification}`,
+                topic: q.topic,
+                nextReviewDate: serverTimestamp(),
+                reviewStep: 0
+            });
+        }
+
+        // --- REPASO (SRS) ---
+        async function loadReview() {
+            const list = document.getElementById('review-list');
+            list.innerHTML = '<div class="loader"></div>';
+            
+            if (!currentSubject) return list.innerHTML = "Selecciona una materia.";
+            
+            const now = new Date();
+            const qRef = query(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_questions'), where('nextReviewDate', '<=', now));
+            const snap = await getDocs(qRef);
+            
+            const cards = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            document.getElementById('review-count').textContent = cards.length;
+            
+            list.innerHTML = '';
+            if (cards.length === 0) { list.innerHTML = '<p class="text-center text-gray-400 py-10">¡Todo al día! No hay errores pendientes.</p>'; return; }
+            
+            // Modo "Flashcard Simple"
+            let cardIndex = 0;
+            const renderCard = () => {
+                if (cardIndex >= cards.length) { loadReview(); return; }
+                const c = cards[cardIndex];
+                list.innerHTML = `
+                    <div class="qa-card max-w-xl mx-auto border-l-4 border-yellow-400">
+                        <div class="text-xs text-gray-400 mb-2 uppercase tracking-wide">Repaso de Error - ${c.topic}</div>
+                        <p class="font-bold text-lg text-gray-800 mb-4">${c.question}</p>
+                        <button id="show-ans" class="w-full py-2 border border-gray-300 rounded text-gray-600 font-bold hover:bg-gray-50">Mostrar Respuesta</button>
+                        <div id="ans-panel" class="hidden mt-4 pt-4 border-t border-gray-100">
+                            <div class="text-sm text-gray-700 bg-gray-50 p-3 rounded mb-4 whitespace-pre-line">${c.answer}</div>
+                            <div class="grid grid-cols-3 gap-2">
+                                <button class="py-2 bg-red-100 text-red-700 rounded font-bold text-xs" onclick="rateCard('${c.id}', 0)">Olvidé (1m)</button>
+                                <button class="py-2 bg-yellow-100 text-yellow-700 rounded font-bold text-xs" onclick="rateCard('${c.id}', 1)">Difícil (1d)</button>
+                                <button class="py-2 bg-green-100 text-green-700 rounded font-bold text-xs" onclick="rateCard('${c.id}', 3)">Fácil (3d)</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                document.getElementById('show-ans').onclick = function() { this.style.display='none'; document.getElementById('ans-panel').classList.remove('hidden'); };
+            };
+            window.rateCard = async (id, days) => {
+                const nextDate = new Date();
+                nextDate.setDate(nextDate.getDate() + (days === 0 ? 0 : days));
+                if (days === 0) nextDate.setMinutes(nextDate.getMinutes() + 10);
+                
+                await updateDoc(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_questions', id), {
+                    nextReviewDate: nextDate,
+                    reviewStep: days > 0 ? 1 : 0
+                });
+                cardIndex++;
+                renderCard();
+            };
+            renderCard();
+        }
+
+        // --- ADMINISTRADOR (Simplificado) ---
+        async function loadManager() {
+            const div = document.getElementById('manager-list');
+            div.innerHTML = 'Cargando...';
+            if (!currentSubject) return;
+            const snap = await getDocs(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq'));
+            div.innerHTML = '';
+            snap.forEach(d => {
+                const q = d.data();
+                div.innerHTML += `
+                    <div class="flex items-start gap-2 p-3 bg-white border rounded mb-2 hover:shadow-sm">
+                        <input type="checkbox" class="mt-1 q-check" value="${d.id}">
+                        <div class="flex-1">
+                            <p class="text-sm font-bold text-gray-800">${q.question}</p>
+                            <p class="text-xs text-gray-500">${q.topic} - Correcta: ${q.options[q.correctIndex]}</p>
+                        </div>
+                        <button class="text-blue-600" onclick="editQuestion('${d.id}')"><svg data-lucide="pencil" class="w-4 h-4"></svg></button>
+                    </div>
+                `;
+            });
+            lucide.createIcons();
+            
+            // Checkbox logic enable buttons
+            document.querySelectorAll('.q-check').forEach(c => c.onchange = () => {
+                const count = document.querySelectorAll('.q-check:checked').length;
+                document.getElementById('btn-delete').disabled = count === 0;
+                document.getElementById('btn-rename').disabled = count === 0;
+            });
+            
+            document.getElementById('btn-delete').onclick = async () => {
+                if(!confirm("¿Eliminar seleccionadas?")) return;
+                const batch = writeBatch(db);
+                document.querySelectorAll('.q-check:checked').forEach(c => {
+                    batch.delete(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq', c.value));
+                });
+                await batch.commit(); loadManager();
+            };
+        }
+
+        // --- UTILS ---
+        function showProgress(t, s, p) {
+            document.getElementById('progress-modal').style.display = 'flex';
+            document.getElementById('progress-title').textContent = t;
+            document.getElementById('progress-step').textContent = s;
+            document.getElementById('progress-bar-fill').style.width = p + '%';
+        }
+        function hideProgress() { document.getElementById('progress-modal').style.display = 'none'; }
+        
+        async function callGemini(prompt, isJson) {
+            const key = API_KEY || (typeof __gemini_api_key !== 'undefined' ? __gemini_api_key : '');
+            if (!key) throw new Error("Falta API Key");
+            
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${key}`;
+            const body = { 
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: isJson ? { responseMimeType: "application/json" } : {}
+            };
+            
+            const res = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+            const data = await res.json();
+            if (!data.candidates) throw new Error("Error API Gemini");
+            const txt = data.candidates[0].content.parts[0].text;
+            return isJson ? JSON.parse(txt) : txt;
+        }
+        
+        // Uploads PDF
+        document.querySelectorAll('.upload-btn').forEach(b => {
+            b.onclick = () => {
+                const input = document.getElementById('hidden-pdf-input');
+                input.onchange = async (e) => {
+                    if (e.target.files[0]) {
+                        const t = document.getElementById(b.dataset.target);
+                        t.value = "Leyendo PDF...";
+                        const buf = await e.target.files[0].arrayBuffer();
+                        const pdf = await pdfjsLib.getDocument(buf).promise;
+                        let txt = "";
+                        for(let i=1; i<=pdf.numPages; i++) txt += (await (await pdf.getPage(i)).getTextContent()).items.map(s=>s.str).join(' ');
+                        t.value = txt;
+                    }
+                };
+                input.click();
+            };
+        });
+
+        init();
+    </script>
+</body>
+</html><!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador Tutor IA - Modo Choice</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide-react@latest/dist/umd/lucide.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';</script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f4f7f6; }
+        .loader { border: 3px solid #f3f3ff; border-top: 3px solid #3498db; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; margin: 0 auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Tabs */
+        .tab-button { transition: all 0.2s; border-bottom: 3px solid transparent; color: #6b7280; }
+        .tab-button.active { border-color: #2563eb; color: #1d4ed8; font-weight: 700; }
+        .tab-panel { display: none; animation: fadeIn 0.3s ease-in-out; }
+        .tab-panel.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        
+        /* Cards */
+        .mode-card {
+            display: flex; flex-direction: column; align-items: center; padding: 24px;
+            border: 2px solid #e5e7eb; border-radius: 12px; cursor: pointer; transition: all 0.2s;
+            background: #fff; text-align: center;
+        }
+        .mode-card:hover { border-color: #2563eb; transform: translateY(-3px); box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+        
+        /* Progress & Modals */
+        #progress-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 50; align-items: center; justify-content: center; }
+        .progress-box { background: white; padding: 24px; border-radius: 12px; width: 90%; max-width: 400px; text-align: center; }
+        .progress-bar { width: 100%; height: 10px; background: #e5e7eb; border-radius: 5px; overflow: hidden; margin-top: 15px; }
+        .progress-fill { height: 100%; background: #2563eb; width: 0%; transition: width 0.3s; }
+        
+        /* Choice Specific */
+        .mcq-option {
+            display: flex; align-items: center; padding: 12px; margin-bottom: 8px;
+            border: 2px solid #e5e7eb; border-radius: 8px; cursor: pointer; transition: all 0.2s;
+        }
+        .mcq-option:hover { background-color: #f9fafb; }
+        .mcq-option.selected { border-color: #2563eb; background-color: #eff6ff; }
+        .mcq-option.correct { border-color: #10b981; background-color: #d1fae5; }
+        .mcq-option.incorrect { border-color: #ef4444; background-color: #fee2e2; }
+        
+        .qa-card { background: white; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 12px; position: relative; }
+        .accordion-btn {
+            width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center;
+            padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; font-weight: 600; margin-bottom: 4px;
+        }
+        .accordion-content { display: none; padding: 12px; border-left: 2px solid #e5e7eb; margin-bottom: 8px; background: #fff; }
+        .open { display: block; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 h-screen flex flex-col overflow-hidden">
+
+    <div id="progress-modal">
+        <div class="progress-box">
+            <h3 id="progress-title" class="text-lg font-bold mb-2">Procesando...</h3>
+            <div class="progress-bar"><div id="progress-bar-fill" class="progress-fill"></div></div>
+            <p id="progress-step" class="text-sm text-gray-500 mt-2 italic">Iniciando...</p>
+        </div>
+    </div>
+
+    <header class="bg-white shadow-sm z-10 flex-none">
+        <div class="max-w-6xl mx-auto px-4 py-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-900 flex items-center gap-2">
+                        <svg data-lucide="check-square" class="w-8 h-8 text-blue-600"></svg> Simulador Tutor IA
+                    </h1>
+                    <p class="text-sm text-gray-500">Entrenamiento enfocado en Choice & Repaso Espaciado</p>
+                </div>
+                
+                <div class="flex items-center gap-2 bg-gray-50 p-2 rounded-lg border border-gray-200">
+                    <select id="subject-selector" class="bg-transparent border-none text-sm font-semibold focus:ring-0 cursor-pointer">
+                        <option value="">-- Seleccionar Materia --</option>
+                        <option value="all">-- Ver Todas --</option>
+                    </select>
+                    <button id="add-subject-btn" class="p-1 hover:bg-gray-200 rounded text-gray-600" title="Nueva Materia">
+                        <svg data-lucide="plus" class="w-4 h-4"></svg>
+                    </button>
+                    <div id="sync-status" class="w-2 h-2 rounded-full bg-red-400 ml-2" title="Desconectado"></div>
+                </div>
+            </div>
+            
+            <nav class="flex space-x-6 mt-6 border-b border-gray-200 overflow-x-auto">
+                <button id="tab-material-btn" class="tab-button active py-2 px-1">1. Material</button>
+                <button id="tab-choice-btn" class="tab-button py-2 px-1">2. Practicar Choice</button>
+                <button id="tab-review-btn" class="tab-button py-2 px-1">3. Repasar (Errores)</button>
+                <button id="tab-topics-btn" class="tab-button py-2 px-1">Administrar</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="flex-1 overflow-y-auto p-4 md:p-6">
+        <div class="max-w-5xl mx-auto bg-white shadow-lg rounded-xl p-6 min-h-[500px]">
+
+            <div id="tab-material" class="tab-panel active space-y-4">
+                <div class="bg-blue-50 border-l-4 border-blue-500 p-4 mb-4">
+                    <p class="text-sm text-blue-700">Carga tu material aquí. La IA lo usará para generar preguntas y justificar respuestas.</p>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="font-semibold text-gray-700">Temario / Syllabus</label>
+                            <button class="upload-btn text-xs bg-gray-200 px-2 py-1 rounded hover:bg-gray-300" data-target="syllabus">Subir PDF</button>
+                        </div>
+                        <textarea id="syllabus" class="w-full p-2 border rounded-lg text-sm h-32" placeholder="Pega el programa de la materia..."></textarea>
+                    </div>
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="font-semibold text-gray-700">Exámenes Anteriores (Clave)</label>
+                            <button class="upload-btn text-xs bg-gray-200 px-2 py-1 rounded hover:bg-gray-300" data-target="experiences">Subir PDF</button>
+                        </div>
+                        <textarea id="experiences" class="w-full p-2 border rounded-lg text-sm h-32" placeholder="Pega preguntas de años anteriores..."></textarea>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <label class="font-semibold text-gray-700">Teoría y Apuntes</label>
+                        <button class="upload-btn text-xs bg-gray-200 px-2 py-1 rounded hover:bg-gray-300" data-target="theory">Subir PDF</button>
+                    </div>
+                    <textarea id="theory" class="w-full p-2 border rounded-lg text-sm h-40" placeholder="Pega aquí tu resumen o teoría..."></textarea>
+                </div>
+                <button id="save-material" class="w-full py-2 bg-gray-800 text-white font-bold rounded hover:bg-gray-900 transition">Guardar Material</button>
+            </div>
+
+            <div id="tab-choice" class="tab-panel space-y-6">
+                <div id="choice-menu" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div id="btn-analyze-choice" class="mode-card group">
+                        <div class="p-3 bg-purple-100 rounded-full mb-3 group-hover:bg-purple-200 transition">
+                            <svg data-lucide="scan-line" class="w-8 h-8 text-purple-600"></svg>
+                        </div>
+                        <h3 class="text-lg font-bold">Analizar Exámenes</h3>
+                        <p class="text-sm text-gray-500 mt-1">Pega un examen choice y la IA extraerá las preguntas.</p>
+                    </div>
+                    <div id="btn-generate-choice" class="mode-card group">
+                        <div class="p-3 bg-green-100 rounded-full mb-3 group-hover:bg-green-200 transition">
+                            <svg data-lucide="sparkles" class="w-8 h-8 text-green-600"></svg>
+                        </div>
+                        <h3 class="text-lg font-bold">Generar Preguntas</h3>
+                        <p class="text-sm text-gray-500 mt-1">Crear preguntas nuevas basadas en tu teoría.</p>
+                    </div>
+                    <div id="btn-practice-choice" class="mode-card group md:col-span-2 border-blue-200 bg-blue-50 hover:bg-blue-100">
+                        <div class="p-3 bg-white rounded-full mb-3 shadow-sm">
+                            <svg data-lucide="play-circle" class="w-8 h-8 text-blue-600"></svg>
+                        </div>
+                        <h3 class="text-lg font-bold text-blue-800">Ir a Práctica</h3>
+                        <p class="text-sm text-blue-600 mt-1">Responder preguntas guardadas por tema.</p>
+                    </div>
+                </div>
+
+                <div id="choice-tools" class="hidden space-y-4">
+                    <button class="back-to-menu text-sm text-gray-500 flex items-center hover:text-gray-800 mb-2">
+                        <svg data-lucide="arrow-left" class="w-4 h-4 mr-1"></svg> Volver
+                    </button>
+                    
+                    <div id="tool-analyze" class="hidden">
+                        <h3 class="font-bold text-lg mb-2">Analizar PDF/Texto Choice</h3>
+                        <textarea id="raw-choice-text" rows="6" class="w-full p-2 border rounded text-sm mb-2" placeholder="Pega el texto del examen aquí..."></textarea>
+                        <button id="run-analyze" class="w-full py-2 bg-purple-600 text-white font-bold rounded hover:bg-purple-700">Procesar con IA</button>
+                    </div>
+
+                    <div id="tool-generate" class="hidden">
+                        <h3 class="font-bold text-lg mb-2">Generar Preguntas Nuevas</h3>
+                        <div class="flex gap-2 items-center mb-4">
+                            <label>Cantidad:</label>
+                            <select id="gen-qty" class="p-1 border rounded"><option>5</option><option>10</option><option>15</option></select>
+                        </div>
+                        <button id="run-generate" class="w-full py-2 bg-green-600 text-white font-bold rounded hover:bg-green-700">Generar</button>
+                    </div>
+                </div>
+
+                <div id="choice-practice" class="hidden h-full">
+                    <button class="back-to-menu text-sm text-gray-500 flex items-center hover:text-gray-800 mb-4">
+                        <svg data-lucide="arrow-left" class="w-4 h-4 mr-1"></svg> Volver al menú
+                    </button>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 h-full">
+                        <div class="md:col-span-1 border-r pr-4 overflow-y-auto max-h-[60vh]">
+                            <h4 class="font-bold text-gray-700 mb-3">Temas Disponibles</h4>
+                            <div id="topics-list" class="space-y-2 text-sm text-gray-500">Cargando...</div>
+                        </div>
+                        <div class="md:col-span-2 flex flex-col items-center justify-center bg-gray-50 rounded-lg p-6 min-h-[400px]" id="practice-area">
+                            <p class="text-gray-400">Selecciona un tema de la izquierda.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-review" class="tab-panel space-y-4">
+                <div class="flex justify-between items-center bg-yellow-50 p-4 rounded-lg border border-yellow-200">
+                    <div>
+                        <h2 class="font-bold text-yellow-800">Repaso Espaciado (Errores)</h2>
+                        <p class="text-xs text-yellow-700">Preguntas que fallaste en el Choice se convierten en flashcards.</p>
+                    </div>
+                    <div class="text-center">
+                        <span id="review-count" class="text-2xl font-bold text-yellow-600">0</span>
+                        <span class="block text-xs">pendientes</span>
+                    </div>
+                </div>
+                <div id="review-list" class="space-y-2"></div>
+            </div>
+
+            <div id="tab-topics" class="tab-panel space-y-4">
+                <h2 class="text-xl font-bold">Gestión de Preguntas</h2>
+                <div class="flex gap-2">
+                    <button id="btn-merge" class="px-3 py-1 bg-blue-100 text-blue-700 rounded text-sm disabled:opacity-50" disabled>Fusionar Temas</button>
+                    <button id="btn-rename" class="px-3 py-1 bg-gray-100 text-gray-700 rounded text-sm disabled:opacity-50" disabled>Renombrar</button>
+                    <button id="btn-delete" class="px-3 py-1 bg-red-100 text-red-700 rounded text-sm disabled:opacity-50" disabled>Eliminar Seleccionadas</button>
+                </div>
+                <div id="manager-list" class="mt-4 space-y-2"></div>
+            </div>
+        </div>
+    </main>
+
+    <div id="edit-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50 p-4">
+        <div class="bg-white p-6 rounded-lg w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <h3 class="text-lg font-bold mb-4">Editar Pregunta</h3>
+            <input type="hidden" id="edit-id">
+            <label class="block text-xs font-bold text-gray-500 uppercase">Pregunta</label>
+            <textarea id="edit-question" class="w-full p-2 border rounded mb-3" rows="3"></textarea>
+            
+            <label class="block text-xs font-bold text-gray-500 uppercase">Opciones (Marca la correcta)</label>
+            <div id="edit-options" class="space-y-2 mb-3"></div>
+            
+            <label class="block text-xs font-bold text-gray-500 uppercase">Justificación</label>
+            <textarea id="edit-justification" class="w-full p-2 border rounded mb-4" rows="3"></textarea>
+            
+            <div class="flex justify-end gap-2">
+                <button onclick="document.getElementById('edit-modal').style.display='none'" class="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded">Cancelar</button>
+                <button id="save-edit-btn" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Guardar</button>
+            </div>
+        </div>
+    </div>
+    
+    <input type="file" id="hidden-pdf-input" accept=".pdf" class="hidden">
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, query, where, getDocs, updateDoc, deleteDoc, serverTimestamp, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Configuración Firebase (Misma que tenías)
+        const firebaseConfig = {
+             apiKey: "AIzaSyAVbIeEAHBfKU5eDqsELTyXkAcM-m5qUUM",
+             authDomain: "simulador-examen-oral.firebaseapp.com",
+             projectId: "simulador-examen-oral",
+             storageBucket: "simulador-examen-oral.firebasestorage.app",
+             messagingSenderId: "64722873532",
+             appId: "1:64722873532:web:2f708ee4a62366598c34b9"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        
+        let userId = localStorage.getItem('my_sync_userId') || crypto.randomUUID();
+        if (!localStorage.getItem('my_sync_userId')) localStorage.setItem('my_sync_userId', userId);
+
+        // Variables Globales
+        let currentSubject = null;
+        let cachedQuestions = [];
+        let currentQuiz = { questions: [], index: 0, score: 0 };
+        const API_KEY = ""; // Si la tienes, ponla aquí o deja vacío si el entorno la inyecta
+
+        // --- INTERFAZ & NAVEGACIÓN ---
+        function switchTab(id) {
+            document.querySelectorAll('.tab-button').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+            document.getElementById(id + '-btn').classList.add('active');
+            document.getElementById(id).classList.add('active');
+            
+            if (id === 'tab-choice') resetChoiceView();
+            if (id === 'tab-review') loadReview();
+            if (id === 'tab-topics') loadManager();
+        }
+
+        function resetChoiceView() {
+            document.getElementById('choice-menu').style.display = 'grid';
+            document.getElementById('choice-tools').style.display = 'none';
+            document.getElementById('choice-practice').style.display = 'none';
+        }
+
+        // Listeners
+        document.getElementById('tab-material-btn').onclick = () => switchTab('tab-material');
+        document.getElementById('tab-choice-btn').onclick = () => switchTab('tab-choice');
+        document.getElementById('tab-review-btn').onclick = () => switchTab('tab-review');
+        document.getElementById('tab-topics-btn').onclick = () => switchTab('tab-topics');
+
+        document.getElementById('btn-analyze-choice').onclick = () => { 
+            document.getElementById('choice-menu').style.display = 'none'; 
+            document.getElementById('choice-tools').style.display = 'block'; 
+            document.getElementById('tool-analyze').classList.remove('hidden');
+            document.getElementById('tool-generate').classList.add('hidden');
+        };
+        document.getElementById('btn-generate-choice').onclick = () => { 
+            document.getElementById('choice-menu').style.display = 'none'; 
+            document.getElementById('choice-tools').style.display = 'block'; 
+            document.getElementById('tool-analyze').classList.add('hidden');
+            document.getElementById('tool-generate').classList.remove('hidden');
+        };
+        document.getElementById('btn-practice-choice').onclick = async () => { 
+            document.getElementById('choice-menu').style.display = 'none'; 
+            document.getElementById('choice-practice').style.display = 'block';
+            await loadTopicsList();
+        };
+        
+        document.querySelectorAll('.back-to-menu').forEach(b => b.onclick = resetChoiceView);
+
+        // --- MATERIAS & CARGA ---
+        async function init() {
+            await signInAnonymously(auth);
+            const statusDot = document.getElementById('sync-status');
+            statusDot.classList.replace('bg-red-400', 'bg-green-400');
+            statusDot.title = "Conectado: " + userId;
+            
+            await loadSubjects();
+            lucide.createIcons();
+        }
+        
+        async function loadSubjects() {
+            const sel = document.getElementById('subject-selector');
+            sel.innerHTML = '<option value="">-- Seleccionar --</option><option value="new">+ Nueva Materia</option>';
+            try {
+                const snap = await getDocs(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects'));
+                snap.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = d.id; opt.textContent = d.id;
+                    sel.appendChild(opt);
+                });
+            } catch (e) { console.error(e); }
+            
+            sel.onchange = async () => {
+                if (sel.value === 'new') {
+                    const name = prompt("Nombre de la nueva materia:");
+                    if (name) {
+                        await setDoc(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', name), { created: serverTimestamp() });
+                        await loadSubjects(); sel.value = name; currentSubject = name;
+                    } else sel.value = "";
+                } else {
+                    currentSubject = sel.value;
+                    if (currentSubject) await loadMaterial();
+                }
+            };
+        }
+
+        async function loadMaterial() {
+            if (!currentSubject) return;
+            const fields = ['syllabus', 'experiences', 'theory'];
+            for (const f of fields) {
+                try {
+                    const d = await getDoc(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'materials', f));
+                    document.getElementById(f).value = d.exists() ? d.data().content : '';
+                } catch (e) {}
+            }
+        }
+        
+        document.getElementById('save-material').onclick = async () => {
+            if (!currentSubject) return alert("Selecciona materia");
+            const btn = document.getElementById('save-material');
+            btn.textContent = "Guardando..."; btn.disabled = true;
+            const batch = writeBatch(db);
+            ['syllabus', 'experiences', 'theory'].forEach(f => {
+                const val = document.getElementById(f).value;
+                const ref = doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'materials', f);
+                batch.set(ref, { content: val });
+            });
+            await batch.commit();
+            btn.textContent = "¡Guardado!"; setTimeout(() => { btn.textContent = "Guardar Material"; btn.disabled = false; }, 2000);
+        };
+
+        // --- LÓGICA CHOICE ---
+        
+        // 1. Analizar
+        document.getElementById('run-analyze').onclick = async () => {
+            if (!currentSubject) return alert("Selecciona materia");
+            const text = document.getElementById('raw-choice-text').value;
+            if (!text.trim()) return;
+            
+            showProgress("Analizando Examen", "Consultando IA...", 20);
+            try {
+                const syllabus = document.getElementById('syllabus').value;
+                const prompt = `Analiza este texto de examen multiple choice. Contexto del programa: ${syllabus.substring(0, 5000)}.
+                Extrae preguntas, opciones, respuesta correcta (indice 0-based) y tema.
+                Responde JSON Array: [{ "question": "...", "options": ["A", "B"], "correctIndex": 0, "topic": "...", "justification": "..." }]
+                Texto: ${text}`;
+                
+                const json = await callGemini(prompt, true);
+                await saveQuestions(json);
+                hideProgress();
+                alert(`Se importaron ${json.length} preguntas.`);
+                document.getElementById('raw-choice-text').value = '';
+                resetChoiceView();
+            } catch (e) {
+                hideProgress(); alert("Error: " + e.message);
+            }
+        };
+
+        // 2. Generar
+        document.getElementById('run-generate').onclick = async () => {
+             if (!currentSubject) return alert("Selecciona materia");
+             const qty = document.getElementById('gen-qty').value;
+             showProgress("Generando", "Creando preguntas...", 30);
+             try {
+                const context = document.getElementById('experiences').value + "\n" + document.getElementById('theory').value;
+                const prompt = `Genera ${qty} preguntas multiple choice difíciles basadas en: ${context.substring(0, 20000)}.
+                Incluye justificación detallada. Responde JSON Array: [{ "question": "...", "options": ["..."], "correctIndex": 0, "topic": "...", "justification": "..." }]`;
+                
+                const json = await callGemini(prompt, true);
+                await saveQuestions(json);
+                hideProgress();
+                alert("Preguntas generadas.");
+                resetChoiceView();
+             } catch (e) { hideProgress(); alert("Error: " + e.message); }
+        };
+
+        async function saveQuestions(questions) {
+            const batch = writeBatch(db);
+            questions.forEach(q => {
+                const ref = doc(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq'));
+                batch.set(ref, { ...q, createdAt: serverTimestamp(), status: 'new' });
+            });
+            await batch.commit();
+        }
+
+        // 3. Practicar
+        async function loadTopicsList() {
+            const list = document.getElementById('topics-list');
+            list.innerHTML = '<div class="loader"></div>';
+            
+            const snap = await getDocs(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq'));
+            cachedQuestions = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            
+            const topics = {};
+            cachedQuestions.forEach(q => {
+                const t = q.topic || "General";
+                if (!topics[t]) topics[t] = { count: 0, done: 0 };
+                topics[t].count++;
+                if (q.status === 'mastered') topics[t].done++;
+            });
+            
+            list.innerHTML = '';
+            Object.keys(topics).sort().forEach(t => {
+                const div = document.createElement('div');
+                div.className = 'p-3 border rounded hover:bg-gray-50 cursor-pointer flex justify-between items-center';
+                div.innerHTML = `<span>${t}</span> <span class="text-xs bg-gray-200 px-2 py-1 rounded">${topics[t].done}/${topics[t].count}</span>`;
+                div.onclick = () => startQuiz(t);
+                list.appendChild(div);
+            });
+        }
+
+        function startQuiz(topic) {
+            currentQuiz.questions = cachedQuestions.filter(q => (q.topic || "General") === topic && q.status !== 'mastered');
+            if (currentQuiz.questions.length === 0) currentQuiz.questions = cachedQuestions.filter(q => (q.topic || "General") === topic); // Repasar todo si ya terminó
+            
+            // Shuffle
+            currentQuiz.questions.sort(() => Math.random() - 0.5);
+            currentQuiz.index = 0;
+            currentQuiz.score = 0;
+            renderQuestion();
+        }
+
+        function renderQuestion() {
+            const area = document.getElementById('practice-area');
+            if (currentQuiz.index >= currentQuiz.questions.length) {
+                area.innerHTML = `<div class="text-center"><h3 class="text-2xl font-bold mb-2">¡Fin del tema!</h3><p>Aciertos: ${currentQuiz.score}/${currentQuiz.questions.length}</p><button class="mt-4 px-4 py-2 bg-blue-600 text-white rounded" onclick="resetChoiceView()">Volver</button></div>`;
+                return;
+            }
+            
+            const q = currentQuiz.questions[currentQuiz.index];
+            area.innerHTML = `
+                <div class="w-full max-w-2xl bg-white p-6 rounded-lg shadow border">
+                    <div class="flex justify-between text-xs text-gray-400 mb-4"><span>${q.topic}</span><span>${currentQuiz.index + 1}/${currentQuiz.questions.length}</span></div>
+                    <h3 class="text-lg font-bold mb-6">${q.question}</h3>
+                    <div class="space-y-2">
+                        ${q.options.map((opt, i) => `
+                            <div class="mcq-option" onclick="checkAnswer(this, ${i})">
+                                <span class="font-bold mr-3 text-gray-400">${String.fromCharCode(65+i)}.</span> ${opt}
+                            </div>
+                        `).join('')}
+                    </div>
+                    <div id="feedback-area" class="mt-4 hidden p-4 bg-gray-50 rounded text-sm">
+                        <p class="font-bold mb-1" id="feedback-title"></p>
+                        <p>${q.justification || 'Sin justificación.'}</p>
+                        <button id="next-btn" class="mt-3 px-4 py-2 bg-blue-600 text-white rounded text-xs font-bold float-right">Siguiente</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        window.checkAnswer = async (el, idx) => {
+            const q = currentQuiz.questions[currentQuiz.index];
+            const isCorrect = idx === q.correctIndex;
+            
+            // UI Update
+            document.querySelectorAll('.mcq-option').forEach(o => o.style.pointerEvents = 'none');
+            el.classList.add(isCorrect ? 'correct' : 'incorrect');
+            if (!isCorrect) {
+                document.querySelectorAll('.mcq-option')[q.correctIndex].classList.add('correct');
+                // Crear Flashcard de error automáticamente
+                await createErrorFlashcard(q);
+            } else {
+                currentQuiz.score++;
+                if (q.status !== 'mastered') {
+                    updateDoc(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq', q.id), { status: 'mastered' });
+                }
+            }
+            
+            const fb = document.getElementById('feedback-area');
+            fb.classList.remove('hidden');
+            fb.classList.add(isCorrect ? 'bg-green-50' : 'bg-red-50');
+            document.getElementById('feedback-title').textContent = isCorrect ? "¡Correcto!" : "Incorrecto";
+            document.getElementById('feedback-title').className = isCorrect ? "font-bold text-green-700" : "font-bold text-red-700";
+            
+            document.getElementById('next-btn').onclick = () => { currentQuiz.index++; renderQuestion(); };
+        };
+
+        async function createErrorFlashcard(q) {
+            // Guarda una flashcard en la colección 'saved_questions' (usada por Repaso)
+            const ref = collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_questions');
+            await setDoc(doc(ref), {
+                question: q.question,
+                answer: `Correcta: ${q.options[q.correctIndex]} \n\n Por qué: ${q.justification}`,
+                topic: q.topic,
+                nextReviewDate: serverTimestamp(),
+                reviewStep: 0
+            });
+        }
+
+        // --- REPASO (SRS) ---
+        async function loadReview() {
+            const list = document.getElementById('review-list');
+            list.innerHTML = '<div class="loader"></div>';
+            
+            if (!currentSubject) return list.innerHTML = "Selecciona una materia.";
+            
+            const now = new Date();
+            const qRef = query(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_questions'), where('nextReviewDate', '<=', now));
+            const snap = await getDocs(qRef);
+            
+            const cards = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            document.getElementById('review-count').textContent = cards.length;
+            
+            list.innerHTML = '';
+            if (cards.length === 0) { list.innerHTML = '<p class="text-center text-gray-400 py-10">¡Todo al día! No hay errores pendientes.</p>'; return; }
+            
+            // Modo "Flashcard Simple"
+            let cardIndex = 0;
+            const renderCard = () => {
+                if (cardIndex >= cards.length) { loadReview(); return; }
+                const c = cards[cardIndex];
+                list.innerHTML = `
+                    <div class="qa-card max-w-xl mx-auto border-l-4 border-yellow-400">
+                        <div class="text-xs text-gray-400 mb-2 uppercase tracking-wide">Repaso de Error - ${c.topic}</div>
+                        <p class="font-bold text-lg text-gray-800 mb-4">${c.question}</p>
+                        <button id="show-ans" class="w-full py-2 border border-gray-300 rounded text-gray-600 font-bold hover:bg-gray-50">Mostrar Respuesta</button>
+                        <div id="ans-panel" class="hidden mt-4 pt-4 border-t border-gray-100">
+                            <div class="text-sm text-gray-700 bg-gray-50 p-3 rounded mb-4 whitespace-pre-line">${c.answer}</div>
+                            <div class="grid grid-cols-3 gap-2">
+                                <button class="py-2 bg-red-100 text-red-700 rounded font-bold text-xs" onclick="rateCard('${c.id}', 0)">Olvidé (1m)</button>
+                                <button class="py-2 bg-yellow-100 text-yellow-700 rounded font-bold text-xs" onclick="rateCard('${c.id}', 1)">Difícil (1d)</button>
+                                <button class="py-2 bg-green-100 text-green-700 rounded font-bold text-xs" onclick="rateCard('${c.id}', 3)">Fácil (3d)</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                document.getElementById('show-ans').onclick = function() { this.style.display='none'; document.getElementById('ans-panel').classList.remove('hidden'); };
+            };
+            window.rateCard = async (id, days) => {
+                const nextDate = new Date();
+                nextDate.setDate(nextDate.getDate() + (days === 0 ? 0 : days));
+                if (days === 0) nextDate.setMinutes(nextDate.getMinutes() + 10);
+                
+                await updateDoc(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_questions', id), {
+                    nextReviewDate: nextDate,
+                    reviewStep: days > 0 ? 1 : 0
+                });
+                cardIndex++;
+                renderCard();
+            };
+            renderCard();
+        }
+
+        // --- ADMINISTRADOR (Simplificado) ---
+        async function loadManager() {
+            const div = document.getElementById('manager-list');
+            div.innerHTML = 'Cargando...';
+            if (!currentSubject) return;
+            const snap = await getDocs(collection(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq'));
+            div.innerHTML = '';
+            snap.forEach(d => {
+                const q = d.data();
+                div.innerHTML += `
+                    <div class="flex items-start gap-2 p-3 bg-white border rounded mb-2 hover:shadow-sm">
+                        <input type="checkbox" class="mt-1 q-check" value="${d.id}">
+                        <div class="flex-1">
+                            <p class="text-sm font-bold text-gray-800">${q.question}</p>
+                            <p class="text-xs text-gray-500">${q.topic} - Correcta: ${q.options[q.correctIndex]}</p>
+                        </div>
+                        <button class="text-blue-600" onclick="editQuestion('${d.id}')"><svg data-lucide="pencil" class="w-4 h-4"></svg></button>
+                    </div>
+                `;
+            });
+            lucide.createIcons();
+            
+            // Checkbox logic enable buttons
+            document.querySelectorAll('.q-check').forEach(c => c.onchange = () => {
+                const count = document.querySelectorAll('.q-check:checked').length;
+                document.getElementById('btn-delete').disabled = count === 0;
+                document.getElementById('btn-rename').disabled = count === 0;
+            });
+            
+            document.getElementById('btn-delete').onclick = async () => {
+                if(!confirm("¿Eliminar seleccionadas?")) return;
+                const batch = writeBatch(db);
+                document.querySelectorAll('.q-check:checked').forEach(c => {
+                    batch.delete(doc(db, 'artifacts', firebaseConfig.projectId, 'users', userId, 'subjects', currentSubject, 'saved_mcq', c.value));
+                });
+                await batch.commit(); loadManager();
+            };
+        }
+
+        // --- UTILS ---
+        function showProgress(t, s, p) {
+            document.getElementById('progress-modal').style.display = 'flex';
+            document.getElementById('progress-title').textContent = t;
+            document.getElementById('progress-step').textContent = s;
+            document.getElementById('progress-bar-fill').style.width = p + '%';
+        }
+        function hideProgress() { document.getElementById('progress-modal').style.display = 'none'; }
+        
+        async function callGemini(prompt, isJson) {
+            const key = API_KEY || (typeof __gemini_api_key !== 'undefined' ? __gemini_api_key : '');
+            if (!key) throw new Error("Falta API Key");
+            
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${key}`;
+            const body = { 
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: isJson ? { responseMimeType: "application/json" } : {}
+            };
+            
+            const res = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+            const data = await res.json();
+            if (!data.candidates) throw new Error("Error API Gemini");
+            const txt = data.candidates[0].content.parts[0].text;
+            return isJson ? JSON.parse(txt) : txt;
+        }
+        
+        // Uploads PDF
+        document.querySelectorAll('.upload-btn').forEach(b => {
+            b.onclick = () => {
+                const input = document.getElementById('hidden-pdf-input');
+                input.onchange = async (e) => {
+                    if (e.target.files[0]) {
+                        const t = document.getElementById(b.dataset.target);
+                        t.value = "Leyendo PDF...";
+                        const buf = await e.target.files[0].arrayBuffer();
+                        const pdf = await pdfjsLib.getDocument(buf).promise;
+                        let txt = "";
+                        for(let i=1; i<=pdf.numPages; i++) txt += (await (await pdf.getPage(i)).getTextContent()).items.map(s=>s.str).join(' ');
+                        t.value = txt;
+                    }
+                };
+                input.click();
+            };
+        });
+
+        init();
+    </script>
+</body>
+</html>
